@@ -134,7 +134,7 @@ If the cluster cannot list emulator configs, for example because it predates And
 
 #### Connecting from a workflow
 
-Each job receives the coordinates of its emulators as environment variables. These are the only way a job can reach its emulator: the address is on a bridge that is routable from inside the paired VM and nowhere else, and the job cannot query the Orka cluster.
+Each job receives the coordinates of its emulators as environment variables. These are the only way a job can find its emulators, since the job cannot query the Orka cluster. The relay address can be reached from the VMs on the emulator's node and from nowhere else, so it is not private to the paired VM; see [Requirements and limitations](#requirements-and-limitations).
 
 | Variable | Description |
 |---|---|
@@ -173,7 +173,11 @@ jobs:
 
 #### Requirements and limitations
 
+* **Orka 4.0 or later.** Pairing relies on Android emulator configs, which require an Orka 4.0 or later cluster.
 * **Apple silicon only.** Emulators run as host processes on Apple silicon nodes. Intel nodes cannot run them.
+* **NAT-networked nodes only.** The emulator's ADB relay depends on the host's NAT network, so Orka does not support emulators for VMs on nodes that use bridged networking.
+* **Emulators are isolated per node, not per VM.** An emulator's relay port can be reached from every VM on its node, not just the paired VM. A job can therefore reach the emulators of another runner VM on the same node, including one from another scale set that deploys to the same `ORKA_NAMESPACE`. Emulators cannot be reached from VMs on other nodes.
+* **Do not use `google_apis_playstore` images.** An emulator from a Play Store image deploys and reports a relay address, but rejects every `adb` command as `unauthorized`, because the image expects each ADB key to be approved on a screen the headless emulator does not have. A workflow that waits with `adb wait-for-device` then hangs until the job times out. Use `google_apis`, which includes Google Play services, or `default` instead.
 * **`adb` must be available inside the VM.** Either bake the Android platform tools into your VM image or install them in the workflow, for example with `android-actions/setup-android`.
 * **Emulators are per runner, not per job.** A runner scale set is a homogeneous pool, so every job on a given runner gets the same emulators. To offer different device targets, run another instance of the Orka GitHub runner with its own runner name and its own `ORKA_VM_CONFIG`, and create emulator configs named after that VM config.
 * **All or nothing.** A job written against several emulators cannot run against fewer, so if any one emulator fails to deploy, the runner deletes the VM and every emulator it had brought up, then retries with a new VM. It waits about 15 seconds before the second attempt, doubles the wait up to about 2 minutes, and then keeps retrying about every 2 minutes until an attempt succeeds or the job is canceled. Each wait is randomized by up to half either way. Each failed attempt is logged as an error with its reason. The runner never gives up on a job by itself, because GitHub does not reliably reassign a job that no runner picks up, so a job given up on could stay queued with no runner.
